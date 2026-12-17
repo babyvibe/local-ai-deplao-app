@@ -1,0 +1,63 @@
+{
+  "id": "io.github.babyvibe.aitrenmay",
+  "name": "Deplao Connect AI",
+  "version": "0.1.0",
+  "apiVersion": 1,
+  "minDeplaoVersion": "26.11.3",
+  "description": "Dùng ChatGPT hoặc Claude Code bạn đã có làm trợ lý AI cho Deplao: gợi ý trả lời, khung AI, workflow, ứng dụng khác. Không cần API key, mỗi lượt trừ vào hạn mức gói của bạn. Có trang theo dõi từng lượt và log.",
+  "author": "babyvibe",
+  "homepage": "https://github.com/babyvibe/local-ai-deplao-app",
+  "icon": "icon.svg",
+  "runtime": "local",
+  "permissions": [
+    "ai:provide",
+    "system:programs",
+    "network",
+    "storage",
+    "ui:pages",
+    "events:subscribe",
+    "accounts:read",
+    "chat:read",
+    "chat:send",
+    "chat:manage",
+    "media:read",
+    "erp:write"
+  ],
+  "ui": {
+    "entry": "ui/index.html",
+    "imgSrc": ["https://*.zadn.vn", "https://*.zdn.vn"]
+  },
+  "backend": {
+    "entry": "backend/index.js"
+  },
+  "contributes": {
+    "pages": [
+      {
+        "id": "home",
+        "title": "Deplao Connect AI",
+        "icon": "🤖",
+        "path": "/"
+      }
+    ],
+    "aiProviders": [
+      {
+        "id": "chatgpt",
+        "label": "ChatGPT (gói của bạn)",
+        "description": "Đăng nhập ChatGPT trong ứng dụng, mỗi lượt trừ vào hạn mức gói Plus hoặc Pro.",
+        "sharedUse": true
+      },
+      {
+        "id": "claude",
+        "label": "Claude Code trên máy",
+        "description": "Chạy Claude Code bạn đã cài và đăng nhập trên máy này.",
+        "sharedUse": true
+      },
+      {
+        "id": "gia-lap",
+        "label": "Giả lập (thử nghiệm)",
+        "description": "Trả lời giả, không gọi AI nào. Dùng để thử workflow và trang theo dõi. Bật trong Cài đặt của ứng dụng.",
+        "sharedUse": true
+      }
+    ]
+  }
+}

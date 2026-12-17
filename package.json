@@ -1,0 +1,31 @@
+{
+  "name": "local-ai-deplao-app",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Deplao app: use the ChatGPT or Claude Code plan you already have as the AI assistant for every Deplao AI feature, with a monitoring page and logs.",
+  "keywords": [
+    "deplao",
+    "deplao-plugin",
+    "chatgpt",
+    "claude-code",
+    "ai-assistant"
+  ],
+  "license": "MIT",
+  "author": "babyvibe",
+  "homepage": "https://github.com/babyvibe/local-ai-deplao-app#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/babyvibe/local-ai-deplao-app.git"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test --test-concurrency=2 \"test/*.test.js\"",
+    "validate": "node scripts/validate-manifest.mjs",
+    "check": "node --test --test-concurrency=2 \"test/*.test.js\" && node scripts/validate-manifest.mjs",
+    "pack": "node scripts/pack.mjs",
+    "i18n": "node scripts/i18n-extract.mjs --check",
+    "preview": "node scripts/dev-preview.mjs 5791"
+  }
+}

@@ -1,0 +1,12 @@
+# Dependencies / build output
+node_modules/
+dist/
+*.zip
+coverage/
+
+# Environment / secrets
+.env
+.env.*
+
+# Test scratch folders
+.tmp/
