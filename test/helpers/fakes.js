@@ -43,6 +43,15 @@ async function flush(rounds = 5) {
   for (let i = 0; i < rounds; i++) await new Promise(resolve => setImmediate(resolve));
 }
 
+/** Waits (polling) for something another process does; whether it came. */
+async function until(check, ms = 8000) {
+  for (const end = Date.now() + ms; Date.now() < end;) {
+    if (check()) return true;
+    await new Promise(resolve => setTimeout(resolve, 15));
+  }
+  return !!check();
+}
+
 function tempDir(name = 'aitrenmay') {
   return fs.mkdtempSync(path.join(os.tmpdir(), `${name}-`));
 }
@@ -131,4 +140,4 @@ function scriptedProvider(id, { auto = true, needsLogin = false } = {}) {
   };
 }
 
-module.exports = { manualClock, flush, tempDir, rmDir, fakeDeplao, scriptedProvider };
+module.exports = { manualClock, flush, until, tempDir, rmDir, fakeDeplao, scriptedProvider };

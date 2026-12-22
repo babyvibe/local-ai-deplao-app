@@ -189,6 +189,7 @@ const commands = {
     provider(p.id),
     text(p.model, 200, t('Tên model không hợp lệ')),
     optional(p.effort, oneOf(EFFORTS, t('Mức suy nghĩ không hợp lệ'))) || '',
+    optional(p.work, oneOf(['lookup', 'deep'], t('Dữ liệu không hợp lệ'))),
   ),
 
   tryNow: (engine, p) => {

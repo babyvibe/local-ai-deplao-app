@@ -4,9 +4,11 @@ What the backend promises to Deplao and to the app's own page. Keep this file tr
 
 ## 1. Deplao → backend (`aiProviders`)
 
-Manifest `contributes.aiProviders`: `chatgpt`, `claude`, `gia-lap`, all `sharedUse: true`. Sharing with employees and
-API keys is decided by the app setting `shareWithOthers` (default off), not by the manifest flag, so the owner can switch
-it on (design decision "khoá mặc định, chủ máy bật được").
+Manifest `contributes.aiProviders`: `chatgpt`, `claude`, `antigravity`, `gia-lap`. All but `antigravity` are
+`sharedUse: true`: sharing with employees and API keys is decided by the app setting `shareWithOthers` (default off), not
+by the manifest flag, so the owner can switch it on (design decision "khoá mặc định, chủ máy bật được"). `antigravity` is
+`sharedUse: false`: Google's terms keep a plan to its owner, so Deplao refuses employees and API keys there, and the engine
+refuses them again whatever `shareWithOthers` says.
 
 | Export | Behaviour |
 |---|---|
@@ -14,8 +16,8 @@ it on (design decision "khoá mặc định, chủ máy bật được").
 | `status(ctx)` | `{ ready, account?, plan?, message }`, where `message` is the card text ("Hết lượt đến 14:30", "Đang tắt"...). |
 | `models(ctx)` | `[{ value, label }]` of the connection; `[]` = provider default. |
 
-Refusals by the app itself: `origin.feature` `employee` / `api` while sharing is off → `AI_NOT_ELIGIBLE`; connection
-switched off in the app → `AI_UNAVAILABLE`; manual pause → `AI_UNAVAILABLE`; limit pause or cap → `AI_LIMIT`
+Refusals by the app itself: `origin.feature` `employee` / `api` while sharing is off, or on `antigravity` →
+`AI_NOT_ELIGIBLE`; connection switched off in the app → `AI_UNAVAILABLE`; manual pause → `AI_UNAVAILABLE`; limit pause or cap → `AI_LIMIT`
 (+ `retryAfterMs`); queue full, waited > 120 s, ran past the run timeout or the deadline → `AI_TIMEOUT`.
 
 ## 2. Page → backend (`deplao.backend.call(name, params)`)
@@ -39,7 +41,7 @@ user. Calls time out after 30 s on the Deplao side, so long work (Thử nhanh) r
 | `connectionAction` | `{ id, action: 'check'\|'login'\|'logout'\|'pause'\|'resume' }` | `{ card: Card, message: string \| null }` |
 | `models` | `{ id }` | `{ models: [{ value, label }] }` |
 | `tryNow` | `{ id, text (1-4000), model? }` | `{ turnId }` (follow it with `turn`) |
-| `checkModel` | `{ id, model, effort? }` | `{ ok: true, model }` (the model that answered) or `{ ok: false, error }`; one tiny run, not queued, not recorded |
+| `checkModel` | `{ id, model, effort?, work?: 'lookup'\|'deep' }` | `{ ok: true, model }` (the model that answered) or `{ ok: false, error }`; one tiny run, not queued, not recorded. `work` says which default an empty `model` stands for (Google Antigravity only) |
 | `setup` | none | `{ connections: SetupRow[], assistantsKnown, done }` |
 | `createAssistant` | `{ id }` | `{ id, name }` (Deplao assistant "<Connection> của tôi" on this provider) |
 | `diagnostics` | none | object for "Sao chép chẩn đoán" (settings without paths, connection states, disk use, 50 latest warnings and errors) |
@@ -65,13 +67,14 @@ user. Calls time out after 30 s on the Deplao side, so long work (Thử nhanh) r
 | `groupMembers` | `{ accountId, groupId }` | `{ members: [{ id, name, username, isBot, avatar, hasAvatarFile }] }` from Deplao's `listGroupMembers` (Telegram or Zalo shape); `avatar` only as an https address |
 | `groupMemberAvatars` | `{ accountId, groupId, ids: string[] }` (40 at most) | `{ avatars: { id: "data:image/...;base64,..." } }` through Deplao's `getGroupMemberAvatar` (needs a Deplao that has it); missing ones left out |
 
-Assistant: `{ id, name, description, connection, model, deepModel, effort, deepEffort, rules (the "Hướng dẫn cho AI"), folders: [{ shortName, path, description, modules[],
+Assistant: `{ id, name, description, connection: claude|antigravity|chatgpt|gia-lap, model, deepModel, effort, deepEffort, rules (the "Hướng dẫn cho AI"), folders: [{ shortName, path, description, modules[],
 moduleNames{}, mode, exclude[] }], exclude[], bannedWords[], maskPersonalData, webSearch, limits: { turnsPerDay, stepsPerTurn,
 minutesPerTurn }, task: { erpProjectId, notesDir }, paused, selfTest }`. Group: `{ id, channel, accountId, threadId, topicId,
 name, conversationType: group|user, assistantId, trigger: all|mention|command, mentionName, everyoneCanCall, botName, groupType: internal|customer, replyAccountId, batchSeconds,
 roles: { senderId: customer|cskh|it|owner }, memberNames, progress: off|short|detailed, approval, language: ""|vi|en|zh-CN, paused }`
 Roles: `customer` = Customer, `cskh` = Customer care, `it` = Technical, `owner` = Owner (the ids stay, the labels are what people see). (`language` "" = the app's language, for what the bot posts in the group). `task.notesDir` must be a full path outside the project folders.
-`effort` / `deepEffort`: "" (the model's default) or low|medium|high|xhigh|max, passed to Claude Code as `--effort`. `botName`: the
+`effort` / `deepEffort`: "" (the model's default) or low|medium|high|xhigh|max, passed to Claude Code as `--effort`; unused by
+Google Antigravity, whose model names carry the level ("gemini-helium-high"). `botName`: the
 name the bot signs with in that conversation ("🤖 Bot hỗ trợ"), "" = the assistant's name. `everyoneCanCall` (only with trigger `mention`):
 members without a role who call the bot (tag, reply to it, command) count as `cskh` (customer care; `customer` in a customer group); off, or
 with another trigger, only members with a role are heard. The one who asks always counts as a reader for gate 6.
@@ -84,8 +87,18 @@ pictures, a group 1 hour / 20 messages / 2 pictures, 6000 characters in all; the
 lines touching a banned topic are left out. A turn that goes on with the conversation's session only gets what came
 after the last question. The case records these messages (each once), so a task shows them and attaches their pictures.
 
-One Claude Code session per conversation (`cskh.convSessions`): every turn of a bound group or 1:1 chat, whoever asks,
+Claude Code and Google Antigravity read the project copy themselves and keep sessions (`READS_FOLDERS` in runtime.js);
+ChatGPT and Giả lập answer each turn from the prompt alone. Claude Code opens the files with its own Read, Grep and Glob in
+the copy's folder. Google Antigravity has no file access: it gets tools of the same names from `lookup.js`, an MCP server
+inside this app (127.0.0.1, a new port and key per question) that knows the copy ("app/src/...") and what came with the
+question ("_dinh-kem/..."), never a path of the machine. A picture or PDF over 9,000 bytes comes back as text: `Read`
+returns what a second AI session saw in it (`antigravity/viewer.js`), with `question` its answer about a detail. The first 4
+of a question are looked at in advance, each file once; one that cannot be looked at is an error that tells the AI to say so.
+
+One AI session per conversation (`cskh.convSessions`): every turn of a bound group or 1:1 chat, whoever asks,
 resumes it while it is fresh (idle under 24 hours, under 40 turns); the turns of one conversation run one after another.
+Antigravity's are saved as `agy:<conversation id>`: a session is only resumed by the connection that made it, so an
+assistant moved to another connection starts a new one.
 A stale session, one closed by `/xong` (for everyone) or one replaced is never resumed again, not even by a reply to
 one of its answers.
 
@@ -126,8 +139,9 @@ Messages of one person in a bound group: they wait `batchSeconds` after the last
 person typing (`conversation.typing`, up to 60 s from the first), then make one turn. While that turn runs, what the same
 person sends (not a command, not a reply to another case, not a quote of someone else's message) is checked like a
 question (gates 2a, 2b) and handed to the
-running Claude Code lookup (`--input-format stream-json`): it reads it after its current step and the one answer covers
-all of it. A message that comes after the lookup ended starts the next turn of the same case on the same session, and so
+running lookup (`--input-format stream-json` of both CLIs): Claude Code reads it after its current step; Antigravity
+finishes its answer first, then answers again with everything, and only that last answer is posted. One answer covers all
+of it. A message that comes after the lookup ended starts the next turn of the same case on the same session, and so
 does a message without a reply within 10 minutes of that person's last answer; `/xong` ends the case and the session.
 
 The owner's own messages (from the account that reads the group) count as role `owner`. When the bot answers from that
@@ -152,7 +166,7 @@ one's own message continues it.
 A Deplao assistant whose model is `assistant:<id>` (offered by `models`) answers Deplao features with that assistant's
 rules first.
 
-Connection ids: `chatgpt`, `claude`, `gia-lap`. Features (`origin.feature`): `suggestions`, `chat`, `workflow`, `plugin`,
+Connection ids: `chatgpt`, `claude`, `antigravity`, `gia-lap`. Features (`origin.feature`): `suggestions`, `chat`, `workflow`, `plugin`,
 `employee`, `api`, `test` (Deplao's test button), `local` (this app's Thử nhanh).
 
 ### Shapes
@@ -164,6 +178,9 @@ interface Card {            // one connection
   id: string; name: string; enabled: boolean; needsLogin: boolean;
   state: State; stateText: string;          // stateText is ready to show
   account: string | null; plan: string | null; model: string | null;
+  canLogout: boolean; detail: string | null;                    // detail: path and version of the CLI
+  usageUrl: string | null; installUrl: string | null;           // pages to open: plan usage, how to install the CLI
+  quota: { window: '5h' | 'weekly'; used: number; resetAt: number | null }[];   // of the plan itself, percent used; [] = not known
   running: number; waiting: number; pausedUntil: number | null; usedHour: number; usedDay: number;
   today: { turns: number; errors: number; tokens: number; medianMs: number | null };
 }
@@ -213,20 +230,20 @@ interface LogEntry { at: number; level: 'debug' | 'info' | 'warn' | 'error'; are
 interface Event { seq: number; at: number; type: 'turn' | 'provider' | 'log'; data: TurnSummary | Card | LogEntry }
 
 interface SetupRow {
-  id; name; enabled; needsLogin; ready: boolean; state: State; stateText;
+  id; name; enabled; needsLogin; ready: boolean; state: State; stateText; installUrl: string | null;
   assistants: { id; name; enabled; ref; model; fallbackName: string | null }[] | null;   // null = Deplao could not list them
 }
 
 interface Settings {
-  connections: Record<'chatgpt' | 'claude' | 'gia-lap', { enabled: boolean; model: string }>;
+  connections: Record<'chatgpt' | 'claude' | 'antigravity' | 'gia-lap', { enabled: boolean; model: string }>;
   contentLevel: 'none' | 'short' | 'full';  // default 'short'
   retentionDays: number;                    // 1-90, default 14
-  shareWithOthers: boolean;                 // employees + API keys, default false
-  caps: Record<id, { perHour: number; perDay: number }>;   // 0 = no cap; default 200 / day for chatgpt and claude
+  shareWithOthers: boolean;                 // employees + API keys, default false; never reaches antigravity
+  caps: Record<id, { perHour: number; perDay: number }>;   // 0 = no cap; default 200 / day, gia-lap none
   advanced: {
-    concurrency: Record<id, number>;        // 1-8; defaults chatgpt 3, claude 1, gia-lap 3
+    concurrency: Record<id, number>;        // 1-8; defaults chatgpt 3, claude 1, antigravity 1, gia-lap 3
     runTimeoutSec: number;                  // 30-180, default 180
-    claudePath: string;                     // '' = find it
+    claudePath: string; agyPath: string;    // '' = find it
     giaLapError: 'none' | 'limit' | 'auth' | 'unavailable' | 'timeout';
   };
 }
@@ -239,6 +256,7 @@ interface Settings {
 | `requests/<YYYY-MM-DD>.jsonl` | one `TurnRecord` per line (day the turn was received) | `retentionDays` |
 | `content/<YYYY-MM-DD>.jsonl` | `{ id, sent, answer }` for turns saved at the "full" level | 3 days |
 | `logs/<YYYY-MM-DD>.jsonl` | `LogEntry` lines | `retentionDays` |
+| `antigravity-conversations.json` | `{ "<conversation id>": { after, tries } }`: conversations this app made the Antigravity CLI save, and from when each is removed again | until removed |
 | `stats/<YYYY-MM>.json` | `{ "<YYYY-MM-DDTHH>": { "<providerId>": { turns, errors, tokensIn, tokensOut, durationMs } } }` | 13 months |
 
 All day files together stay under 200 MB (oldest day removed first). Content levels: `none` keeps no text; `short`
@@ -266,7 +284,7 @@ lỗi", not "do nền tảng"); in groups below technical staff also when the lo
 reply, the owner gets a private note and a notification. Title = the AI's task title (one line, no
 markdown). Description = HTML for Deplao's task editor (Quill: `p`, `h3`, `ul`/`ol`, `blockquote`, `pre`, `strong`,
 `em`; no inline code; every text escaped): summary, group, reporter, time, assessment, "Thông tin đã có", "Còn thiếu",
-the conversation of the case, what the bot replied, technical note, files read, Claude session. Attachments: the
+the conversation of the case, what the bot replied, technical note, files read, the AI session and how to reopen it. Attachments: the
 newest 4 pictures, 2 videos and 2 files of the case (40 MB), named `photo-N` / `video-N`, passed by `file_path` inside the
 plugin's own data folder (`task-files/`): Deplao accepts only that folder (or an `upload_id`) from a plugin and copies the
 files into the task. Refused attachments → the task is made again without them. Then four checklist items (`addErpChecklistItem`). The same problem within 14 days (same

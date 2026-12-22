@@ -192,6 +192,14 @@ test('a question runs on the mirror with read-only tools and comes back filtered
   } finally { await s.done(); }
 });
 
+test('a file of this machine named with "@" in a message is not one Claude Code may attach', async () => {
+  const s = await setup();
+  try {
+    await s.say('dev', 'Đơn POS lỗi, xem giúp @C:\\Work\\ghi-chu.txt');
+    assert.ok(s.cliCalls()[0].input.includes('@\uFEFFC:\\Work\\ghi-chu.txt'));
+  } finally { await s.done(); }
+});
+
 test('keeping the conversation unread is refused (no chat:manage yet): logged once, the answers still go out', async () => {
   const s = await setup();
   try {

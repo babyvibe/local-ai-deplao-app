@@ -6,14 +6,17 @@
 const { t } = require('./t');
 const { clampInt } = require('./util');
 
-const PROVIDER_IDS = ['chatgpt', 'claude', 'gia-lap'];
+const PROVIDER_IDS = ['chatgpt', 'claude', 'antigravity', 'gia-lap'];
 const CONTENT_LEVELS = ['none', 'short', 'full'];
 const GIA_LAP_ERRORS = ['none', 'limit', 'auth', 'unavailable', 'timeout'];
+// Where the user's own CLIs are, when the app does not find them by itself.
+const PATH_KEYS = ['claudePath', 'agyPath'];
 
 const DEFAULTS = Object.freeze({
   connections: {
     chatgpt: { enabled: true, model: '' },
     claude: { enabled: true, model: '' },
+    antigravity: { enabled: true, model: '' },
     'gia-lap': { enabled: false, model: 'gia-lap-nhanh' },
   },
   contentLevel: 'short',
@@ -22,12 +25,14 @@ const DEFAULTS = Object.freeze({
   caps: {
     chatgpt: { perHour: 0, perDay: 200 },
     claude: { perHour: 0, perDay: 200 },
+    antigravity: { perHour: 0, perDay: 200 },
     'gia-lap': { perHour: 0, perDay: 0 },
   },
   advanced: {
-    concurrency: { chatgpt: 3, claude: 1, 'gia-lap': 3 },
+    concurrency: { chatgpt: 3, claude: 1, antigravity: 1, 'gia-lap': 3 },
     runTimeoutSec: 180,
     claudePath: '',
+    agyPath: '',
     giaLapError: 'none',
   },
 });
@@ -60,7 +65,7 @@ function normalize(raw) {
   if (typeof src.shareWithOthers === 'boolean') out.shareWithOthers = src.shareWithOthers;
   const adv = isObj(src.advanced) ? src.advanced : {};
   out.advanced.runTimeoutSec = clampInt(adv.runTimeoutSec, 30, 180, out.advanced.runTimeoutSec);
-  if (typeof adv.claudePath === 'string') out.advanced.claudePath = adv.claudePath.trim().slice(0, 1000);
+  for (const key of PATH_KEYS) if (typeof adv[key] === 'string') out.advanced[key] = adv[key].trim().slice(0, 1000);
   if (GIA_LAP_ERRORS.includes(adv.giaLapError)) out.advanced.giaLapError = adv.giaLapError;
   return out;
 }
@@ -127,9 +132,10 @@ function applyPatch(current, patch) {
       checkInt(adv.runTimeoutSec, 30, 180, t('Thời hạn một lượt (giây)'));
       next.advanced.runTimeoutSec = adv.runTimeoutSec;
     }
-    if (adv.claudePath !== undefined) {
-      if (typeof adv.claudePath !== 'string' || adv.claudePath.length > 1000) throw new SettingsError(t('Đường dẫn không hợp lệ'));
-      next.advanced.claudePath = adv.claudePath.trim();
+    for (const key of PATH_KEYS) {
+      if (adv[key] === undefined) continue;
+      if (typeof adv[key] !== 'string' || adv[key].length > 1000) throw new SettingsError(t('Đường dẫn không hợp lệ'));
+      next.advanced[key] = adv[key].trim();
     }
     if (adv.giaLapError !== undefined) {
       if (!GIA_LAP_ERRORS.includes(adv.giaLapError)) throw new SettingsError(t('Dữ liệu cài đặt không hợp lệ'));

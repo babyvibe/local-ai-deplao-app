@@ -66,10 +66,14 @@ test('settings: normalize fills defaults and clamps, applyPatch validates', () =
   assert.equal(next.caps.claude.perHour, 30);
   assert.equal(next.caps.claude.perDay, 200);
   assert.equal(next.connections['gia-lap'].enabled, true);
+  const google = applyPatch(DEFAULTS, { connections: { antigravity: { model: 'gemini-helium-low' } }, caps: { antigravity: { perDay: 50 } }, advanced: { agyPath: ' C:\\agy\\agy.exe ', concurrency: { antigravity: 2 } } });
+  assert.deepEqual([google.connections.antigravity, google.caps.antigravity], [{ enabled: true, model: 'gemini-helium-low' }, { perHour: 0, perDay: 50 }]);
+  assert.deepEqual([google.advanced.agyPath, google.advanced.claudePath, google.advanced.concurrency.antigravity], ['C:\\agy\\agy.exe', '', 2]);
+  assert.equal(normalize(google).advanced.agyPath, 'C:\\agy\\agy.exe');
   for (const patch of [
     { retentionDays: 0 }, { retentionDays: 1.5 }, { contentLevel: 'everything' }, { connections: { gemini: {} } },
     { caps: { chatgpt: { perDay: '10' } } }, { advanced: { concurrency: { chatgpt: 0 } } }, { advanced: { runTimeoutSec: 600 } },
-    { shareWithOthers: 'yes' }, { advanced: { giaLapError: 'boom' } },
+    { shareWithOthers: 'yes' }, { advanced: { giaLapError: 'boom' } }, { advanced: { agyPath: 5 } },
   ]) {
     assert.throws(() => applyPatch(DEFAULTS, patch), err => err.code === 'VALIDATION', JSON.stringify(patch));
   }

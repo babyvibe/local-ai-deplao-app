@@ -11,7 +11,7 @@ const crypto = require('node:crypto');
 const path = require('node:path');
 const { t } = require('../t');
 
-const CONNECTIONS = ['claude', 'chatgpt', 'gia-lap'];
+const CONNECTIONS = ['claude', 'antigravity', 'chatgpt', 'gia-lap'];
 const TRIGGERS = ['all', 'mention', 'command'];
 const GROUP_TYPES = ['internal', 'customer'];
 const PROGRESS = ['off', 'short', 'detailed'];

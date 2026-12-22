@@ -168,6 +168,13 @@ const LEVEL_RULES = {
   owner: ['winPath', 'unixPath', 'ip', 'internalHost', 'url', 'keyLike', 'envAssign'],
 };
 
+// "MAX_RETRY = 7" is how the product works, unless its name says that the number is a secret ("ADMIN_PIN = 4821").
+const SECRET_NAME = /KEY|SECRET|TOKEN|PASS|PWD|PIN|OTP|AUTH|CRED|SALT|HASH|SIGN|CVV|CODE/;
+function isPlainConstant(assignment) {
+  const [, name, value] = /^(\w+)\s*=\s*(\S+)$/.exec(assignment);
+  return !SECRET_NAME.test(name) && /^(?:-?\d{1,8}(?:\.\d{1,4})?|true|false)[;,.)]*$/i.test(value);
+}
+
 const MAX_IT_CODE_LINES = 10;
 
 /** IT may see short code quotes: cut each code block to 10 lines. */
@@ -185,11 +192,13 @@ function limitCodeBlocks(text) {
  */
 function filterOutput(text, level = 'customer') {
   const source = String(text || '');
-  let out = (level === 'it' || level === 'owner') ? limitCodeBlocks(source) : source;
+  const technical = level === 'it' || level === 'owner';
+  let out = technical ? limitCodeBlocks(source) : source;
   const removed = [];
   for (const name of LEVEL_RULES[level] || LEVEL_RULES.customer) {
     out = out.replace(PATTERNS[name], m => {
       if (name === 'relPathWithLine' && !looksLikePath(m)) return m;
+      if (name === 'envAssign' && technical && isPlainConstant(m)) return m;
       removed.push(name);
       return name === 'codeBlock' ? '' : '[…]';
     });

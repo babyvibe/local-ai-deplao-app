@@ -7,6 +7,7 @@
  */
 const { t } = require('../t');
 const { isImprovement } = require('./format');
+const { conversationOf } = require('../antigravity/cli');
 
 const LIMITS = { section: 3000, entry: 600, entries: 30, files: 40 };
 
@@ -100,6 +101,13 @@ function conversation({ kase, question, reporter, at }) {
   }));
 }
 
+/** Which assistant wrote it, and how to go on with its session on this machine. */
+function sessionLine(name, sessionId) {
+  const conversation = conversationOf(sessionId);
+  if (conversation) return t('{{name}} · phiên Antigravity {{id}} · mở lại: agy --conversation {{id}}', { name, id: conversation });
+  return sessionId ? t('{{name}} · phiên Claude {{id}} · mở lại: claude --resume {{id}}', { name, id: sessionId }) : name;
+}
+
 /**
  * @param {{ title: string, parsed: object, question: string, kase?: object|null, groupName: string, reporter: string,
  *   at: number, assistantName: string, sessionId?: string, filesRead?: string[], limited?: boolean, answer?: string,
@@ -120,7 +128,7 @@ function buildTask(input) {
   const talk = conversation(input);
   const answer = cut(input.answer, LIMITS.section).split(/\r?\n/).map(l => l.trim()).filter(Boolean);
   const files = (input.filesRead || []).slice(0, LIMITS.files);
-  const session = input.sessionId ? t('{{name}} · phiên Claude {{id}} · mở lại: claude --resume {{id}}', { name: input.assistantName, id: input.sessionId }) : input.assistantName;
+  const session = sessionLine(input.assistantName, input.sessionId);
   const checklist = improvement
     ? [t('Xem xét đề xuất'), t('Quyết định có làm hay không'), t('Báo lại nhóm')]
     : [t('Tái hiện lỗi'), t('Xác nhận nguyên nhân'), t('Sửa lỗi'), t('Báo lại nhóm')];

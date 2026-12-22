@@ -27,6 +27,7 @@ const { AiError } = require('../errors');
 const { t } = require('../t');
 const { runCli, makeRunDir, removeDir } = require('../claude/cli');
 const { mapClaudeError } = require('../claude/errors');
+const { breakFileMentions } = require('../mapping');
 const { cleanEnv, mainModel, EFFORTS } = require('../providers/claude');
 
 const READ_TOOLS = 'Read,Grep,Glob';
@@ -82,8 +83,9 @@ class AgentInbox {
     if (this.onChange) this.onChange();
   }
 
-  send(text) {
-    if (this.closed || !text) return false;
+  send(message) {
+    if (this.closed || !message) return false;
+    const text = breakFileMentions(message);
     if (this.writer) { this.unread.push(text); this.writer(text); } else this.queued.push(text);
     return true;
   }
@@ -252,10 +254,10 @@ async function runClaudeAgent(opts) {
     const stdinInput = inbox
       ? w => {
         stdin = w;
-        w.write(userLine(input));
+        w.write(userLine(breakFileMentions(input)));
         inbox.attach(text => { if (stdin) stdin.write(userLine(text)); });
       }
-      : input;
+      : breakFileMentions(input);
     try {
       const res = await runCli({ file: opts.claudePath, args, input: stdinInput, cwd: opts.mirrorRoot, env, signal: local.signal, timeoutMs, spawn: opts.spawn, onLine });
       const usage = usages.reduce((a, u) => ({ input: a.input + u.input, output: a.output + u.output }), { input: 0, output: 0 });

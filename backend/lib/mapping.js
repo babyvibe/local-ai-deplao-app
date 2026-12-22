@@ -78,9 +78,18 @@ function toClaude(messages, { maxTokens } = {}) {
   return { systemPrompt, prompt: lines.join('\n') };
 }
 
+/**
+ * Claude Code attaches the file named by "@path" in a prompt, from anywhere on the machine, and prompts carry what
+ * customers write. An invisible character after the "@" leaves the text readable and takes that meaning away; people
+ * ("@minh") and web addresses with an "@" inside stay as they are.
+ */
+function breakFileMentions(text) {
+  return String(text || '').replace(/(^|[\s("'[{<,;])@(?=(\S+))/g, (all, before, word) => (/[\\/:~"']|\.\./.test(word) ? `${before}@\uFEFF` : all));
+}
+
 /** Everything that was sent, as one text, for the record (then masked and cut by the content level). */
 function sentText(messages) {
   return normalizeMessages(messages).map(m => `[${m.role}] ${m.content}`).join('\n\n');
 }
 
-module.exports = { normalizeMessages, lengthHint, toChatGPT, toClaude, sentText };
+module.exports = { normalizeMessages, lengthHint, toChatGPT, toClaude, breakFileMentions, sentText };

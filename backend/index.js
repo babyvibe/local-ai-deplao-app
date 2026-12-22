@@ -1,9 +1,9 @@
 'use strict';
 /**
- * "Deplao Connect AI": Deplao app (runtime local) that serves Deplao's AI features from the ChatGPT or Claude Code plan
- * the user already has, with a monitoring page.
+ * "Deplao Connect AI": Deplao app (runtime local) that serves Deplao's AI features from the ChatGPT, Claude Code or
+ * Google Antigravity plan the user already has, with a monitoring page.
  *
- *  - aiProviders.{chatgpt,claude,gia-lap}: Deplao sends every turn of an assistant on these providers here.
+ *  - aiProviders.{chatgpt,claude,antigravity,gia-lap}: Deplao sends every turn of an assistant on these providers here.
  *  - commands: what the app's page calls with deplao.backend.call (docs/CONTRACTS.md).
  * Everything goes through one Engine (lib/engine.js), created on first use.
  */
@@ -74,6 +74,7 @@ module.exports = {
   aiProviders: {
     chatgpt: provider('chatgpt'),
     claude: provider('claude'),
+    antigravity: provider('antigravity'),
     'gia-lap': provider('gia-lap'),
   },
 

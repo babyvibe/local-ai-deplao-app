@@ -7,7 +7,7 @@
   const { T, h, call, toast, clock, dayLabel } = window.AI;
   const K = window.KIT;
 
-  const CONNECTIONS = [['claude', 'Claude Code (đọc được thư mục)'], ['chatgpt', 'ChatGPT (chưa đọc thư mục)'], ['gia-lap', 'Giả lập']];
+  const CONNECTIONS = [['claude', 'Claude Code (đọc được thư mục)'], ['antigravity', 'Google Antigravity (đọc được thư mục)'], ['chatgpt', 'ChatGPT (chưa đọc thư mục)'], ['gia-lap', 'Giả lập']];
   const TRIGGERS = [['all', 'Mọi tin của người có vai trò'], ['mention', 'Khi được tag tên bot'], ['command', 'Chỉ khi gõ /hoi']];
   const TYPES = [['internal', 'Nội bộ (nhân viên): trả lời đầy đủ'], ['customer', 'Có khách hàng: chỉ lời cho khách, chờ duyệt']];
   const PROGRESS = [['off', 'Tắt: chỉ hiện "đang gõ"'], ['short', 'Ngắn: một tin sửa dần theo bước'], ['detailed', 'Chi tiết: câu AI viết (chỉ khi cả hội thoại là Kỹ thuật)']];
@@ -93,14 +93,46 @@
     return d;
   }
 
-  // ── Model pick ───────────────────────────────────────────────────────────
+  // ── Connection and model ─────────────────────────────────────────────────
 
-  /** A model choice (the connection's models + a typed name) with its effort and a "Kiểm tra" that runs one tiny turn. */
-  function modelPick({ draft, modelKey, effortKey, label, defaultLabel, fallback, models, withEffort = true }) {
+  function connHint(connection) {
+    return connection === 'antigravity'
+      ? T('Theo điều khoản của Google, gói này chỉ dành cho chủ gói. Cân nhắc trước khi cho nhiều người hỏi bot.')
+      : T('Claude Code và Google Antigravity đọc được thư mục dự án, ChatGPT thì chưa.');
+  }
+
+  /** The connection of an assistant; models belong to one connection, so changing it clears the chosen ones. */
+  function connectionField(draft, onChange) {
+    const field = K.field(T('Kết nối'), K.select({
+      options: opts(CONNECTIONS), value: draft.connection,
+      onChange: v => {
+        Object.assign(draft, { connection: v, model: '', deepModel: '', effort: '', deepEffort: '' });
+        field.setHint(connHint(v));
+        onChange();
+      },
+    }), { hint: connHint(draft.connection) });
+    return field;
+  }
+
+  /** Models of a connection, without this app's own assistants (Deplao picks those like a model, an assistant cannot). */
+  function modelsOf(connection) {
+    return call('models', { id: connection }).then(r => ((r && r.models) || []).filter(m => !/^assistant:/.test(m.value))).catch(() => []);
+  }
+
+  /**
+   * The model for questions, or for /sau (`deep`): the connection's models + a typed name, with its effort and a "Kiểm
+   * tra" that runs one tiny turn.
+   */
+  function modelPick({ draft, deep = false, label, models, withEffort = true }) {
+    const modelKey = deep ? 'deepModel' : 'model';
+    const effortKey = deep ? 'deepEffort' : 'effort';
+    const google = draft.connection === 'antigravity';
+    const fallback = draft.connection === 'claude' ? (deep ? 'opus' : 'sonnet') : '';
+    const defaultLabel = fallback ? T('Mặc định: {{m}}', { m: fallback }) : google ? T('Mặc định: tự chọn theo gói Google') : T('Mặc định của kết nối');
     const list = (models || []).map(m => ({ value: m.value, label: m.label }));
     const current = draft[modelKey] || '';
     const custom = !!current && !list.some(m => m.value === current);
-    const box = K.input({ value: custom ? current : '', placeholder: 'claude-sonnet-5-5', mono: true, onInput: v => { draft[modelKey] = v.trim(); } });
+    const box = K.input({ value: custom ? current : '', placeholder: google ? 'gemini-helium-medium' : 'claude-sonnet-5-5', mono: true, onInput: v => { draft[modelKey] = v.trim(); } });
     box.hidden = !custom;
     const pick = K.select({
       options: [{ value: '', label: defaultLabel }, ...list, { value: '__custom', label: T('Khác (gõ tên model)') }],
@@ -114,14 +146,15 @@
     const out = h('p', { class: 'cx-note', hidden: true, role: 'status' });
     const controls = [pick];
     if (withEffort) {
-      controls.push(K.select({ options: opts(EFFORTS), value: draft[effortKey] || '', onChange: v => { draft[effortKey] = v; } }));
+      // The names of Google's models already hold it: "... (High)".
+      if (!google) controls.push(K.select({ options: opts(EFFORTS), value: draft[effortKey] || '', onChange: v => { draft[effortKey] = v; } }));
       controls.push(K.button({
         label: T('Kiểm tra'),
         onClick: async () => {
           out.hidden = false;
           out.className = 'cx-note';
           out.textContent = T('Đang chạy thử…');
-          const r = await call('checkModel', { id: draft.connection, model: draft[modelKey] || fallback, effort: draft[effortKey] || undefined });
+          const r = await call('checkModel', { id: draft.connection, model: draft[modelKey] || fallback, effort: draft[effortKey] || undefined, work: deep ? 'deep' : 'lookup' });
           out.className = `cx-note ${r.ok ? 'cx-ok' : 'cx-warn'}`;
           out.textContent = r.ok ? T('Chạy được, model trả lời: {{m}}', { m: r.model }) : r.error;
         },
@@ -168,18 +201,21 @@
       const draft = blank();
       let models = null;
       const modelBox = h('div', {});
-      const paintModel = () => put(modelBox, modelPick({ draft, modelKey: 'model', effortKey: 'effort', label: T('Model'), defaultLabel: T('Mặc định: sonnet'), fallback: 'sonnet', models, withEffort: false }));
-      const loadModels = () => call('models', { id: draft.connection }).then(r => { models = (r && r.models) || []; paintModel(); }).catch(() => { models = []; paintModel(); });
+      const paintModel = () => put(modelBox, modelPick({ draft, label: T('Model'), models, withEffort: false }));
+      const loadModels = async () => {
+        const { connection } = draft;
+        const list = await modelsOf(connection);
+        if (draft.connection === connection) { models = list; paintModel(); }
+      };
       paintModel();
       loadModels();
       const name = K.input({ placeholder: T('Hỗ trợ khách hàng'), onInput: v => { draft.name = v; } });
-      const conn = K.select({ options: opts(CONNECTIONS), value: draft.connection, onChange: v => { draft.connection = v; draft.model = ''; models = null; paintModel(); loadModels(); } });
       K.dialog({
         title: T('Thêm trợ lý'),
         dirty: () => !!draft.name,
         body: h('div', { class: 'k-fields' },
           K.field(T('Tên'), name, { required: true }),
-          K.field(T('Kết nối'), conn, { hint: T('Chỉ Claude Code đọc được thư mục dự án.') }),
+          connectionField(draft, () => { models = null; paintModel(); loadModels(); }),
           modelBox),
         actions: [
           { label: T('Huỷ'), kind: 'secondary' },
@@ -208,9 +244,19 @@
       // Models the connection offers (versions and the short names Claude Code resolves itself).
       let models = null;
       let d = null;
-      const loadModels = () => call('models', { id: draft.connection })
-        .then(r => { models = (r && r.models) || []; if (tab === 'general' && d && d.panel.isConnected) render(); })
-        .catch(() => { models = []; });
+      const loadModels = async () => {
+        const { connection } = draft;
+        const list = await modelsOf(connection);
+        if (draft.connection !== connection) return;
+        models = list;
+        if (tab === 'general' && d && d.panel.isConnected) paintModels();
+      };
+      const modelBox = h('div', { class: 'k-group' });
+      const paintModels = () => put(modelBox,
+        modelPick({ draft, label: T('Model'), models }),
+        modelPick({ draft, deep: true, label: T('Model đào sâu (/sau)'), models }),
+        draft.connection === 'claude' ? h('p', { class: 'cx-note' }, T('Bản đầy đủ như Sonnet 5.5 giữ đúng phiên bản; "sonnet", "opus" là bản Claude Code đang cài tự chọn. Model mới có thể cần cập nhật Claude Code (claude update), bấm Kiểm tra để biết.')) : null,
+        draft.connection === 'antigravity' ? h('p', { class: 'cx-note' }, T('Mức suy nghĩ nằm trong tên model: Low trả lời nhanh, High nghĩ kỹ hơn. Vài model chỉ có ở gói AI Pro, Ultra, bấm Kiểm tra để biết gói của bạn dùng được không.')) : null);
 
       const text = (obj, key, o = {}) => K.input({ value: obj[key] || '', onInput: v => { obj[key] = v; }, ...o });
       const check = (label, key, inverted) => K.checkbox({ label, checked: inverted ? draft[key] !== false : !!draft[key], onChange: v => { draft[key] = v; } });
@@ -221,6 +267,7 @@
       };
 
       const general = () => {
+        paintModels();
         const rules = K.textarea({ value: draft.rules || '', mono: true, rows: 12, maxRows: 24, onInput: v => { draft.rules = v; } });
         rules.setAttribute('aria-label', T('Hướng dẫn cho AI'));
         const notes = text(draft.task, 'notesDir', { placeholder: T('Thư mục ghi chú công việc, nằm ngoài thư mục dự án') });
@@ -228,11 +275,8 @@
           section(T('Thông tin'),
             K.field(T('Tên'), text(draft, 'name', { placeholder: T('Hỗ trợ khách hàng') }), { required: true }),
             K.field(T('Mô tả'), text(draft, 'description')),
-            K.field(T('Kết nối'), K.select({ options: opts(CONNECTIONS), value: draft.connection, onChange: v => { draft.connection = v; models = null; loadModels(); } }), { hint: T('Chỉ Claude Code đọc được thư mục dự án.') })),
-          section(T('Model AI'),
-            modelPick({ draft, modelKey: 'model', effortKey: 'effort', label: T('Model'), defaultLabel: T('Mặc định: sonnet'), fallback: 'sonnet', models }),
-            modelPick({ draft, modelKey: 'deepModel', effortKey: 'deepEffort', label: T('Model đào sâu (/sau)'), defaultLabel: T('Mặc định: opus'), fallback: 'opus', models }),
-            h('p', { class: 'cx-note' }, T('Bản đầy đủ như Sonnet 5.5 giữ đúng phiên bản; "sonnet", "opus" là bản Claude Code đang cài tự chọn. Model mới có thể cần cập nhật Claude Code (claude update), bấm Kiểm tra để biết.'))),
+            connectionField(draft, () => { models = null; paintModels(); loadModels(); })),
+          section(T('Model AI'), modelBox),
           section(T('Hướng dẫn cho AI'),
             K.field('', rules, { hint: T('Viết như dặn nhân viên mới: sản phẩm là gì, cách trả lời, tra ở đâu trước, điều không được làm.') })),
           section(T('Giới hạn'),

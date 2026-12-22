@@ -1,10 +1,10 @@
 {
   "id": "io.github.babyvibe.aitrenmay",
   "name": "Deplao Connect AI",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "apiVersion": 1,
   "minDeplaoVersion": "26.11.3",
-  "description": "Dùng ChatGPT hoặc Claude Code bạn đã có làm trợ lý AI cho Deplao: gợi ý trả lời, khung AI, workflow, ứng dụng khác. Không cần API key, mỗi lượt trừ vào hạn mức gói của bạn. Có trang theo dõi từng lượt và log.",
+  "description": "Dùng ChatGPT, Claude Code hoặc Google Antigravity bạn đã có làm trợ lý AI cho Deplao: gợi ý trả lời, khung AI, workflow, ứng dụng khác. Không cần API key, mỗi lượt trừ vào hạn mức gói của bạn. Có trang theo dõi từng lượt và log.",
   "author": "babyvibe",
   "homepage": "https://github.com/babyvibe/local-ai-deplao-app",
   "icon": "icon.svg",
@@ -51,6 +51,12 @@
         "label": "Claude Code trên máy",
         "description": "Chạy Claude Code bạn đã cài và đăng nhập trên máy này.",
         "sharedUse": true
+      },
+      {
+        "id": "antigravity",
+        "label": "Google Antigravity trên máy",
+        "description": "Chạy Antigravity CLI bạn đã cài và đăng nhập trên máy này, bằng gói Google của bạn. Chỉ chủ gói dùng được.",
+        "sharedUse": false
       },
       {
         "id": "gia-lap",

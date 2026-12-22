@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Engine: ties the settings, the three connections, the queue, the records, the stats, the technical log and the live
+ * Engine: ties the settings, the connections, the queue, the records, the stats, the technical log and the live
  * feed together. Deplao's aiProviders[id].complete and the page's commands both end up here.
  */
 const { AiError, toAiError, codeLabel } = require('./errors');
@@ -16,6 +16,7 @@ const { t } = require('./t');
 const { HOUR, DAY, dayKey, median, startOfDay, startOfHour, clockTime } = require('./util');
 const { createChatGpt } = require('./providers/chatgpt');
 const { createClaude } = require('./providers/claude');
+const { createAntigravity } = require('./providers/antigravity');
 const { createGiaLap } = require('./providers/giaLap');
 
 const PLUGIN_ID = 'io.github.babyvibe.aitrenmay';
@@ -26,7 +27,7 @@ const STATS_FLUSH_MS = 10_000;
 const LOG_LEVELS = ['debug', 'info', 'warn', 'error'];
 const SHARED_FEATURES = new Set(['employee', 'api']);
 
-const PROVIDER_NAMES = { chatgpt: 'ChatGPT', claude: 'Claude Code', 'gia-lap': 'Giả lập' };
+const PROVIDER_NAMES = { chatgpt: 'ChatGPT', claude: 'Claude Code', antigravity: 'Google Antigravity', 'gia-lap': 'Giả lập' };
 
 /** Name of a connection in the app's language ("Giả lập" is translated, the brand names stay). */
 const providerName = id => t(PROVIDER_NAMES[id] || id);
@@ -70,10 +71,12 @@ class Engine {
       now: () => this.now(),
       // A connection changed on its own (sign-in finished in the browser, session expired): refresh its card.
       onChange: pid => { this.statusCache.delete(pid); this.providerChanged(pid); },
+      onQuota: pid => this.providerChanged(pid),
     };
     this.providers = this.customProviders || {
       chatgpt: createChatGpt(deps),
       claude: createClaude(deps),
+      antigravity: createAntigravity(deps),
       'gia-lap': createGiaLap(deps),
     };
     this.scheduler = new Scheduler({
@@ -105,6 +108,7 @@ class Engine {
   async close() {
     for (const id of this.timers) clearInterval(id);
     this.timers = [];
+    for (const provider of Object.values(this.providers || {})) if (typeof provider.close === 'function') provider.close();
     this.flushStats();
   }
 
@@ -181,8 +185,10 @@ class Engine {
     let answer = null;
 
     try {
-      if (kind === 'deplao' && SHARED_FEATURES.has(turn.origin.feature) && !this.settings.shareWithOthers) {
-        throw new AiError('AI_NOT_ELIGIBLE', t('Chủ máy chưa cho nhân viên và phần mềm ngoài dùng kết nối này'));
+      if (kind === 'deplao' && SHARED_FEATURES.has(turn.origin.feature)) {
+        // A plan whose terms are for one person only: the app's sharing setting does not reach it.
+        if (provider.sharedUse === false) throw new AiError('AI_NOT_ELIGIBLE', t('{{name}} chỉ cho chủ gói dùng, nhân viên và phần mềm ngoài không dùng được', { name: providerName(providerId) }));
+        if (!this.settings.shareWithOthers) throw new AiError('AI_NOT_ELIGIBLE', t('Chủ máy chưa cho nhân viên và phần mềm ngoài dùng kết nối này'));
       }
       if (!conn || !conn.enabled) {
         throw new AiError('AI_UNAVAILABLE', t('Kết nối {{name}} đang tắt trong ứng dụng Deplao Connect AI', { name: providerName(providerId) }));
@@ -314,7 +320,7 @@ class Engine {
    * "Kiểm tra" next to an assistant's model: one tiny run with that model and effort, answered at once (not queued, not
    * recorded): whether the installed CLI and the plan take it, and which model really answered.
    */
-  async checkModel(providerId, model, effort) {
+  async checkModel(providerId, model, effort, work) {
     const provider = this.providers[providerId];
     if (!provider) return { ok: false, error: t('Không có kết nối này') };
     const controller = new AbortController();
@@ -322,7 +328,7 @@ class Engine {
     if (timer.unref) timer.unref();
     try {
       const res = await provider.run({
-        request: { model, effort, maxTokens: 20, messages: [{ role: 'user', content: 'Trả lời đúng một chữ: OK' }] },
+        request: { model, effort, work, maxTokens: 20, messages: [{ role: 'user', content: 'Trả lời đúng một chữ: OK' }] },
         signal: controller.signal,
         onEvent: () => {},
       });
@@ -370,6 +376,7 @@ class Engine {
         ready: card.state === 'ready',
         state: card.state,
         stateText: card.stateText,
+        installUrl: card.installUrl,
         assistants: assistants ? assistants.filter(a => a.ref === ref) : null,
       });
     }
@@ -438,7 +445,8 @@ class Engine {
   async card(providerId) {
     const provider = this.providers[providerId];
     const conn = this.settings.connections[providerId] || { enabled: false, model: '' };
-    const status = await this.providerStatus(providerId);
+    // One that is switched off is not asked: every question starts the user's CLI.
+    const status = conn.enabled ? await this.providerStatus(providerId) : { ready: false };
     const q = this.scheduler.stateOf(providerId);
     const now = this.now();
     const mine = this.todayItems().filter(i => i.providerId === providerId);
@@ -470,6 +478,9 @@ class Engine {
       // ChatGPT: the first time it is ready the page shows "Bạn đang dùng gói ChatGPT" once (OpenAI UI guidelines).
       welcome: state === 'ready' && !!status.welcome,
       usageUrl: (provider && provider.usageUrl) || null,
+      installUrl: (provider && provider.installUrl) || null,
+      // What is used of the plan itself, when the connection can tell: [{ window: '5h' | 'weekly', used (percent), resetAt }].
+      quota: (provider && typeof provider.quota === 'function' && provider.quota()) || [],
       running: q.running,
       waiting: q.waiting,
       pausedUntil: q.pausedUntil,
@@ -489,10 +500,13 @@ class Engine {
     Promise.resolve()
       .then(() => this.card(providerId))
       .then(card => {
-        const prev = this.cardState.get(providerId);
-        this.cardState.set(providerId, card.state);
-        if (prev === card.state) return;
+        const before = this.cardState.get(providerId);
+        const prev = before && before.state;
+        const quota = JSON.stringify(card.quota);
+        this.cardState.set(providerId, { state: card.state, quota });
+        if (prev === card.state && before.quota === quota) return;
         this.feed.push('provider', card, this.now());
+        if (prev === card.state) return;
         if (prev !== undefined && ['limit', 'signed-out', 'not-eligible'].includes(card.state)) {
           this.notify(t('{{name}}: {{state}}', { name: card.name, state: card.stateText }), t('Deplao sẽ dùng trợ lý dự phòng nếu trợ lý có đặt.'), 'warning');
         }
@@ -568,8 +582,8 @@ class Engine {
 
   async overview() {
     const now = this.now();
-    const cards = [];
-    for (const pid of Object.keys(this.providers)) cards.push(await this.card(pid));
+    // Side by side: each may ask its own CLI for a second or so.
+    const cards = await Promise.all(Object.keys(this.providers).map(pid => this.card(pid)));
     const items = this.todayItems();
     const done = items.filter(i => i.status === 'done');
     const running = [...this.active.values()].map(turns.summary);
@@ -748,7 +762,7 @@ class Engine {
     return {
       at: now,
       appVersion: appVersion || null,
-      settings: { ...this.settings, advanced: { ...this.settings.advanced, claudePath: this.settings.advanced.claudePath ? '(set)' : '' } },
+      settings: { ...this.settings, advanced: { ...this.settings.advanced, claudePath: this.settings.advanced.claudePath ? '(set)' : '', agyPath: this.settings.advanced.agyPath ? '(set)' : '' } },
       connections: Object.keys(this.providers).map(pid => ({ id: pid, ...this.scheduler.stateOf(pid), lastError: this.lastError.get(pid) || null })),
       diskBytes: diskUsage(this.dataDir),
       recentProblems: errors,

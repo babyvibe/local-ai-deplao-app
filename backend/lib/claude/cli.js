@@ -103,13 +103,14 @@ function killTree(child) {
 /**
  * Runs the CLI once. Resolves { code, stdout, stderr, aborted } (never rejects for a non-zero exit); rejects only when the
  * process could not start (ENOENT...).
- * `onLine` receives each complete stdout line as it arrives (stream-json output).
+ * `onLine` receives each complete stdout line as it arrives (stream-json output); `onStderr` all of stderr so far.
  * `input` is the text for stdin, or a function that gets `{ write, end }` and keeps stdin open itself (stream-json input:
  * more messages while the run goes on).
  * @param {{ file: string, args: string[], input?: string | ((stdin: { write: (text: string) => void, end: () => void }) => void),
- *           cwd: string, env?: object, signal?: AbortSignal, timeoutMs?: number, spawn?: Function, onLine?: (line: string) => void }} opts
+ *           cwd: string, env?: object, signal?: AbortSignal, timeoutMs?: number, spawn?: Function, onLine?: (line: string) => void,
+ *           onStderr?: (all: string) => void }} opts
  */
-function runCli({ file, args, input = '', cwd, env, signal, timeoutMs, spawn = childProcess.spawn, onLine }) {
+function runCli({ file, args, input = '', cwd, env, signal, timeoutMs, spawn = childProcess.spawn, onLine, onStderr }) {
   return new Promise((resolve, reject) => {
     let child;
     try {
@@ -134,8 +135,10 @@ function runCli({ file, args, input = '', cwd, env, signal, timeoutMs, spawn = c
       if (timer.unref) timer.unref();
     }
     let pendingLine = '';
-    child.stdout.on('data', d => {
-      const text = d.toString('utf8');
+    // Decoded as a stream: a character split between two chunks stays whole.
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
+    child.stdout.on('data', text => {
       if (stdout.length < MAX_OUTPUT) stdout += text;
       if (!onLine) return;
       pendingLine += text;
@@ -146,7 +149,10 @@ function runCli({ file, args, input = '', cwd, env, signal, timeoutMs, spawn = c
         if (line.trim()) { try { onLine(line); } catch { /* a bad listener must not stop the run */ } }
       }
     });
-    child.stderr.on('data', d => { if (stderr.length < MAX_OUTPUT) stderr += d.toString('utf8'); });
+    child.stderr.on('data', text => {
+      if (stderr.length < MAX_OUTPUT) stderr += text;
+      if (onStderr) { try { onStderr(stderr); } catch { /* a bad listener must not stop the run */ } }
+    });
     child.on('error', err => {
       if (settled) return;
       settled = true;

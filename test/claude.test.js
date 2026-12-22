@@ -8,6 +8,7 @@ const path = require('node:path');
 const childProcess = require('node:child_process');
 const { createClaude, cleanEnv, parseResult } = require('../backend/lib/providers/claude');
 const { mapClaudeError } = require('../backend/lib/claude/errors');
+const { runCli } = require('../backend/lib/claude/cli');
 const { normalize } = require('../backend/lib/settings');
 const { tempDir, rmDir } = require('./helpers/fakes');
 
@@ -55,7 +56,7 @@ test('cleanEnv drops API keys, proxies, model remaps and parent-session variable
   const out = cleanEnv({ PATH: 'p', ANTHROPIC_API_KEY: 'k', anthropic_base_url: 'u', CLAUDE_CODE_SIMPLE: '1', CLAUDECODE: '1', CLAUDE_CONFIG_DIR: 'c', HTTPS_PROXY: 'h' });
   assert.deepEqual(out, {
     PATH: 'p', CLAUDE_CONFIG_DIR: 'c', HTTPS_PROXY: 'h',
-    CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1', CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', ENABLE_CLAUDEAI_MCP_SERVERS: 'false', DISABLE_AUTOUPDATER: '1',
+    CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1', CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', CLAUDE_CODE_DISABLE_ATTACHMENTS: '1', ENABLE_CLAUDEAI_MCP_SERVERS: 'false', DISABLE_AUTOUPDATER: '1',
   });
 });
 
@@ -72,6 +73,9 @@ test('error sentences of the CLI land on the right codes', () => {
   assert.ok(limit.retryAfterMs > 590_000 && limit.retryAfterMs <= 600_000);
   assert.equal(mapClaudeError({ text: '5-hour limit reached ∙ resets 3pm' }).retryAfterMs, 15 * 60_000);
   assert.equal(mapClaudeError({ text: 'Invalid API key · Please run /login' }).code, 'AI_AUTH');
+  const expired = mapClaudeError({ text: 'Failed to authenticate: OAuth session expired and could not be refreshed', exitCode: 1 });
+  assert.equal(expired.code, 'AI_AUTH');
+  assert.match(expired.original, /OAuth session expired/);
   assert.equal(mapClaudeError({ text: "There's an issue with the selected model (deepseek-flash). It may not exist or you may not have access to it." }).code, 'AI_BAD_REQUEST');
   assert.equal(mapClaudeError({ text: 'API Error: 529 overloaded' }).code, 'AI_UNAVAILABLE');
   assert.equal(mapClaudeError({ text: 'x', status: 401 }).code, 'AI_AUTH');
@@ -99,8 +103,18 @@ test('a turn runs the CLI with the safe flags, prompt on stdin, system prompt in
     assert.equal(call.input, 'ok bạn ơi');
     assert.match(call.systemPrompt, /^Bạn là trợ lý\.\n\nTrả lời tối đa khoảng 70 từ\.$/);
     assert.deepEqual(call.cwdFiles, ['system-prompt.txt'], 'runs in an empty folder of its own');
-    assert.deepEqual(call.env.sort(), ['CLAUDE_CODE_DISABLE_AUTO_MEMORY', 'CLAUDE_CODE_DISABLE_CLAUDE_MDS', 'CLAUDE_CONFIG_DIR']);
+    assert.deepEqual(call.env.sort(), ['CLAUDE_CODE_DISABLE_ATTACHMENTS', 'CLAUDE_CODE_DISABLE_AUTO_MEMORY', 'CLAUDE_CODE_DISABLE_CLAUDE_MDS', 'CLAUDE_CONFIG_DIR']);
     assert.equal(fs.existsSync(call.cwd), false, 'the run folder is removed afterwards');
+  } finally { s.done(); }
+});
+
+test('a file of this machine named with "@" in a message is not attached: switched off in the CLI, and the text names none any more', async () => {
+  const s = setup();
+  try {
+    await ask(s.provider, 'ok xem @C:\\Users\\a\\.env giúp @minh');
+    const [call] = s.calls();
+    assert.equal(call.input, 'ok xem @\uFEFFC:\\Users\\a\\.env giúp @minh');
+    assert.ok(call.env.includes('CLAUDE_CODE_DISABLE_ATTACHMENTS'));
   } finally { s.done(); }
 });
 
@@ -111,6 +125,13 @@ test('the chosen model is passed through', async () => {
     const [call] = s.calls();
     assert.equal(call.args[call.args.indexOf('--model') + 1], 'opus');
   } finally { s.done(); }
+});
+
+test('a character that arrives in two pieces stays whole', async () => {
+  const script = "const b = Buffer.from('Đồng bộ lại\\n'); for (const out of [process.stdout, process.stderr]) out.write(b.subarray(0, 1)); setTimeout(() => { for (const out of [process.stdout, process.stderr]) out.write(b.subarray(1)); }, 80);";
+  const lines = [];
+  const res = await runCli({ file: process.execPath, args: ['-e', script], cwd: os.tmpdir(), onLine: line => lines.push(line) });
+  assert.deepEqual([res.stdout, res.stderr, lines], ['Đồng bộ lại\n', 'Đồng bộ lại\n', ['Đồng bộ lại']]);
 });
 
 test('limit, sign-in and garbage output become AI_LIMIT, AI_AUTH and AI_UNAVAILABLE', async () => {

@@ -63,6 +63,15 @@ test('gate 5: IT keeps short/file:line positions and at most 10 quoted lines, ne
   assert.ok(!text.includes('C:\\Work') && !text.includes('sk-abc'));
 });
 
+test('gate 5: technical staff see numbers of the product as they are; anything that may be a secret stays hidden', () => {
+  const plain = 'Thử lại tối đa MAX_RETRY = 7, WAIT_SECONDS=45; DAY_MS = 86400000 (USE_QUEUE = true).';
+  for (const level of ['it', 'owner']) assert.equal(gates.filterOutput(plain, level).text, plain, level);
+  assert.equal(gates.filterOutput('Thử lại MAX_RETRY = 7 lần', 'cskh').text, 'Thử lại […] lần', 'others get plain words only');
+  for (const s of ['API_KEY=12345678', 'ADMIN_PIN = 4821', 'OTP_DEFAULT = 000000', 'DB_PASSWORD=true', 'PHONE = 0912345678', 'DB_HOST = db1', 'LICENSE = "7"']) {
+    assert.equal(gates.filterOutput(`xem ${s} nhé`, 'owner').text, 'xem […] nhé', s);
+  }
+});
+
 test('gate 5: an answer that is mostly forbidden content is flagged', () => {
   assert.equal(gates.filterOutput('```\nconst a = 1;\nconst b = 2;\n```', 'customer').mostlyRemoved, true);
   assert.equal(gates.filterOutput('Anh bấm nút Lưu rồi tải lại trang là được.', 'customer').mostlyRemoved, false);

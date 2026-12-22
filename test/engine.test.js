@@ -99,6 +99,24 @@ test('a limit turns the card to "limit", notifies Deplao once and marks the turn
   } finally { await s.done(); }
 });
 
+test('the quota of a plan: the page hears of a change, nobody is notified', async () => {
+  const s = await setup();
+  try {
+    let used = 10;
+    s.providers.claude.quota = () => [{ window: '5h', used, resetAt: 1 }];
+    const heard = async () => {
+      s.engine.providerChanged('claude');
+      await flush();
+      return s.engine.feed.since(0).events.filter(e => e.type === 'provider').map(e => e.data.quota[0].used);
+    };
+    assert.deepEqual(await heard(), [10]);
+    assert.deepEqual(await heard(), [10], 'nothing new');
+    used = 95;
+    assert.deepEqual(await heard(), [10, 95]);
+    assert.equal(s.deplao.notifications.length, 0);
+  } finally { await s.done(); }
+});
+
 test('activity pages newest first with filters; turn detail finds the record by id', async () => {
   const s = await setup();
   try {

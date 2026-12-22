@@ -1,6 +1,34 @@
 # Changelog
 
-## [0.1.0] - Unreleased
+## [0.2.0] - 2026-12-23
+
+- New connection: Google Antigravity, through the user's own `agy` CLI (1.6.0 or newer) and their Google plan (free, AI
+  Pro, AI Ultra). It serves every Deplao AI feature, and bound conversations with it read the project folders like with
+  Claude Code: pictures and files of the chat, messages added during a lookup, one session per conversation, step and
+  time limits, the shorter rewrite. Only the owner of the plan can use it (Google's terms), whatever the sharing
+  setting says.
+- Pictures and PDF files of a bound conversation on Google Antigravity are looked at by an AI session of their own, which
+  tells the lookup what they show and answers its questions about them: the CLI does not pass them on to the model.
+- Its card shows what is used of the plan (5-hour and weekly limits) and when each is full again. Without a chosen model
+  the app picks one the plan offers for the kind of work; bought credits are never spent.
+- The CLI saves every run on disk: the app removes the conversations it made, never the user's own.
+- A connection whose program is missing has a "Cách cài" button, and one that is switched off no longer starts its CLI
+  for the overview.
+- Security: "@" followed by a file path in a message made Claude Code attach that file of the computer to the turn, also
+  from outside the project folders. Such mentions no longer open anything.
+- A Vietnamese letter that a CLI sent in two pieces no longer turns into "�" in an answer.
+- Technical staff see plain constants of the code ("MAX_RETRY = 7") in answers and notes: they were hidden like
+  passwords. Names that may stand for a secret stay hidden, and so does everything else that was.
+- Assistant form: choosing another connection clears the model and effort picked for the previous one, and "Kiểm tra" on
+  a default model tests the default of that connection.
+
+## [0.1.1] - 2026-12-18
+
+- An expired Claude Code sign-in ("Failed to authenticate: OAuth session expired and could not be refreshed") is now
+  reported as a sign-in problem: no useless retries, Tổng quan shows "Cần đăng nhập lại" with the sign-in button, and
+  bound conversations get "kết nối AI cần đăng nhập lại" instead of "AI tạm không kết nối được".
+
+## [0.1.0] - 2026-12-17
 
 - Connections: ChatGPT through OpenAI "Sign in with ChatGPT" plan usage (Plus, Pro); Claude Code through the user's own
   CLI and plan sign-in; "Giả lập" for trying workflows and the pages without spending a plan.

@@ -22,7 +22,14 @@
     ['', 'Mọi nguồn'], ['suggestions', 'Gợi ý trả lời'], ['chat', 'Khung AI'], ['workflow', 'Workflow'], ['plugin', 'Ứng dụng khác'],
     ['employee', 'Nhân viên'], ['api', 'API'], ['test', 'Thử kết nối'], ['local', 'Thử nhanh'],
   ];
-  const PROVIDERS = [['', 'Mọi kết nối'], ['chatgpt', 'ChatGPT'], ['claude', 'Claude Code'], ['gia-lap', 'Giả lập']];
+  const PROVIDERS = [['', 'Mọi kết nối'], ['chatgpt', 'ChatGPT'], ['claude', 'Claude Code'], ['antigravity', 'Google Antigravity'], ['gia-lap', 'Giả lập']];
+  // The connections to a plan of the user's own, in the order they are shown, and what each asks for.
+  const PLANS = [
+    ['chatgpt', 'gói Plus hoặc Pro, đăng nhập ngay trong ứng dụng'],
+    ['claude', 'gói Pro trở lên, cần cài Claude Code trên máy'],
+    ['antigravity', 'gói Google miễn phí, AI Pro hoặc Ultra, cần cài Antigravity CLI trên máy'],
+  ];
+  const PLAN_IDS = PLANS.map(p => p[0]);
   const STATUSES = [['', 'Mọi trạng thái'], ['done', 'Xong'], ['error', 'Lỗi'], ['running', 'Đang chạy'], ['queued', 'Đang chờ']];
   const RANGES = [['', 'Tất cả'], ['today', 'Hôm nay'], ['7', '7 ngày'], ['30', '30 ngày']];
   const LEVELS = [['debug', 'Tất cả'], ['info', 'Thông tin trở lên'], ['warn', 'Cảnh báo trở lên'], ['error', 'Chỉ lỗi']];
@@ -181,13 +188,21 @@
 
   // ── Tổng quan ────────────────────────────────────────────────────────────
 
-  function meter(label, used, cap) {
+  function meter(label, used, cap, text = `${num(used)} / ${num(cap)}`) {
     const pct = Math.min(100, Math.round((used / cap) * 100));
     const tone = used >= cap ? 'bad' : pct >= 80 ? 'warn' : '';
     return h('div', { class: 'meter' },
-      h('div', { class: 'meter__row' }, h('span', { class: 'k-muted' }, label), h('span', { class: 'k-num' }, `${num(used)} / ${num(cap)}`)),
+      h('div', { class: 'meter__row' }, h('span', { class: 'k-muted' }, label), h('span', { class: 'k-num' }, text)),
       h('div', { class: `meter__track${tone ? ` meter__track--${tone}` : ''}`, role: 'progressbar', 'aria-label': label, 'aria-valuemin': '0', 'aria-valuemax': String(cap), 'aria-valuenow': String(used) },
         h('span', { style: { width: `${pct}%` } })));
+  }
+
+  /** What is used of the plan itself, for a connection that can tell (a 5-hour and a weekly window), and when it is full again. */
+  function planMeter(q) {
+    const short = q.window === '5h';
+    const time = short || dayKey(q.resetAt) === dayKey(Date.now()) ? clock(q.resetAt) : dayLabel(q.resetAt);
+    return meter(short ? T('Hạn mức 5 giờ') : T('Hạn mức tuần'), q.used, 100,
+      q.resetAt > Date.now() ? T('đã dùng {{n}}% · đầy lại {{time}}', { n: num(q.used), time }) : T('đã dùng {{n}}%', { n: num(q.used) }));
   }
 
   /** One connection: state, plan, today's usage against the caps, and what you can do with it. */
@@ -197,6 +212,7 @@
     if (c.needsLogin && c.enabled && c.state === 'signed-out') {
       actions.push(btn(signInLabel(c.id), async () => { await signIn(c.id); await reload(true); }, { kind: 'primary' }));
     }
+    if (c.state === 'unavailable' && c.installUrl) actions.push(btn(T('Cách cài'), () => openUrl(c.installUrl)));
     actions.push(btn(T('Kiểm tra lại'), async () => { await call('connectionAction', { id: c.id, action: 'check' }); await reload(true); }));
     // Pause / resume only makes sense for a connection that works or is held back on purpose.
     if (c.enabled && ['ready', 'paused', 'limit'].includes(c.state)) {
@@ -216,7 +232,7 @@
     }
     const plan = [c.plan, c.model].filter(Boolean).join(' · ');
     const hasCaps = lim && (lim.perHour || lim.perDay);
-    const usage = [];
+    const usage = ['ready', 'limit', 'paused'].includes(c.state) ? (c.quota || []).map(planMeter) : [];
     if (hasCaps) {
       if (lim.perHour) usage.push(meter(T('Giờ này'), lim.usedHour, lim.perHour));
       if (lim.perDay) usage.push(meter(T('Hôm nay'), lim.usedDay, lim.perDay));
@@ -258,7 +274,7 @@
 
   /** The 3 steps that get a new user going; ticked as they are done, hidden for good with "Xong, ẩn". */
   function setupCard(setup, settings, reload, hide) {
-    const chosen = ['chatgpt', 'claude'].filter(id => settings.connections[id].enabled);
+    const chosen = PLAN_IDS.filter(id => settings.connections[id].enabled);
     const signedIn = setup.connections.some(c => c.enabled && c.ready);
     // Only the step you are on gets the primary button.
     const kind2 = signedIn || setup.done ? 'secondary' : 'primary';
@@ -267,10 +283,9 @@
       h('span', { class: 'step__num', 'aria-hidden': 'true' }, ok ? K.icon('check') : String(n)),
       h('div', { class: 'step__main' }, h('h3', { class: 'step__title' }, title), h('p', { class: 'k-hint' }, sub), h('div', { class: 'step__body' }, body)));
 
-    const choose = ['chatgpt', 'claude'].map(id => K.checkbox({
+    const choose = PLANS.map(([id, needs]) => K.checkbox({
       checked: settings.connections[id].enabled,
-      label: h('span', {}, h('b', {}, id === 'chatgpt' ? 'ChatGPT' : 'Claude Code'), ' ',
-        h('span', { class: 'k-muted' }, id === 'chatgpt' ? T('gói Plus hoặc Pro, đăng nhập ngay trong ứng dụng') : T('gói Pro trở lên, cần cài Claude Code trên máy'))),
+      label: h('span', {}, h('b', {}, providerName(id)), ' ', h('span', { class: 'k-muted' }, T(needs))),
       onChange: async on => {
         try { await call('saveSettings', { patch: { connections: { [id]: { enabled: on } } } }); } catch (err) { toast(err.message, 'error'); }
         await reload(true);
@@ -282,7 +297,8 @@
     const signin = rows.map(c => h('div', { class: 'srow' },
       dot(STATE_TONE[c.state] || 'off'), h('b', {}, c.name), h('span', { class: 'k-muted srow__text' }, c.stateText),
       h('div', { class: 'srow__btns' },
-        c.needsLogin && c.state !== 'ready' ? btn(signInLabel(c.id), async () => { await signIn(c.id); await reload(true); }, { kind: kind2 }) : null,
+        c.state === 'unavailable' && c.installUrl ? btn(T('Cách cài'), () => openUrl(c.installUrl), { kind: kind2 })
+          : c.needsLogin && c.state !== 'ready' ? btn(signInLabel(c.id), async () => { await signIn(c.id); await reload(true); }, { kind: kind2 }) : null,
         btn(T('Kiểm tra lại'), async () => { await call('connectionAction', { id: c.id, action: 'check' }); await reload(true); }))));
 
     const create = rows.map(c => {
@@ -301,7 +317,7 @@
 
     return h('section', { class: 'k-card k-card--md setup' },
       h('div', { class: 'setup__head' }, h('h2', { class: 'k-card-title' }, T('Bắt đầu')),
-        h('p', { class: 'k-hint' }, T('Ba bước để Deplao dùng ChatGPT hoặc Claude Code bạn đã có thay cho API key.'))),
+        h('p', { class: 'k-hint' }, T('Ba bước để Deplao dùng ChatGPT, Claude Code hoặc Google Antigravity bạn đã có thay cho API key.'))),
       step(1, T('Chọn tài khoản bạn có'), T('Bật kết nối nào cũng được, đổi lại ở Cài đặt.'), chosen.length > 0, h('div', { class: 'step__list' }, choose)),
       step(2, T('Đăng nhập'), T('Mỗi lượt AI trừ vào hạn mức gói của bạn.'), rows.some(c => c.ready),
         signin.length ? signin : h('p', { class: 'k-hint' }, T('Chưa chọn tài khoản nào.'))),
@@ -709,13 +725,15 @@
       return box;
     };
 
-    const claudePathControl = block => {
-      let saved = settings.advanced.claudePath;
+    /** Where one of the user's CLIs is, for when the app does not find it by itself. */
+    const pathRow = (key, title) => {
+      let saved = settings.advanced[key];
+      let row = null;
       const commit = async v => {
         const value = v.trim();
         if (value === saved) return;
         saved = value;
-        await save({ advanced: { claudePath: value } }, block());
+        await save({ advanced: { [key]: value } }, row);
       };
       const input = K.input({ value: saved, placeholder: T('Để trống = tự tìm'), mono: true, onBlur: commit });
       const choose = K.button({
@@ -723,12 +741,13 @@
           let r = null;
           try {
             const ui = window.deplao.ui;
-            r = await (ui.pickFile ? ui.pickFile({ title: T('Đường dẫn Claude Code') }) : ui.pickFolder({ title: T('Đường dẫn Claude Code') }));
+            r = await (ui.pickFile ? ui.pickFile({ title }) : ui.pickFolder({ title }));
           } catch (err) { toast(err.message, 'error'); return; }
           if (r && r.path) { input.value = r.path; await commit(r.path); }
         },
       });
-      return h('div', { class: 'pathctl' }, input, choose);
+      row = K.settingsRow({ title, control: h('div', { class: 'pathctl' }, input, choose) });
+      return row;
     };
 
     const load = async () => {
@@ -738,7 +757,7 @@
       limitsById = {};
       for (const r of (lim && lim.connections) || []) limitsById[r.id] = r;
       const modelsOf = {};
-      await Promise.all(['chatgpt', 'claude'].map(async id => {
+      await Promise.all(PLAN_IDS.map(async id => {
         try { modelsOf[id] = (await call('models', { id })).models; } catch { modelsOf[id] = []; }
       }));
       if (!alive) return;
@@ -753,10 +772,10 @@
         if (models.length) {
           const list = [{ value: '', label: T('Mặc định của kết nối') }, ...models.map(m => ({ value: m.value, label: m.label }))];
           if (c.model && !models.some(m => m.value === c.model)) list.push({ value: c.model, label: c.model });
-          modelCtl = K.select({ options: list, value: c.model, searchable: false, onChange: v => save({ connections: { [id]: { model: v } } }, me()) });
+          modelCtl = K.select({ options: list, value: c.model, onChange: v => save({ connections: { [id]: { model: v } } }, me()) });
         } else {
           modelCtl = K.input({
-            value: c.model, placeholder: id === 'chatgpt' ? T('Mặc định của ChatGPT') : T('Mặc định của Claude Code'),
+            value: c.model, placeholder: T('Mặc định của {{name}}', { name: providerName(id) }),
             onBlur: v => { const value = v.trim(); if (value !== c.model) { c.model = value; save({ connections: { [id]: { model: value } } }, me()); } },
           });
         }
@@ -766,6 +785,13 @@
           subs.push({
             title: T('Quản lý lượt dùng'), description: T('Xem và giới hạn lượt dùng của Deplao trong cài đặt ChatGPT'),
             control: K.button({ label: T('Quản lý lượt dùng'), kind: 'secondary', onClick: () => openUrl('https://chatgpt.com/settings/usage') }),
+          });
+        }
+        if (id === 'antigravity') {
+          subs.push({
+            title: T('Nội dung gửi cho Google'),
+            description: T('Khi "Enable Telemetry" đang bật, Google được dùng nội dung trò chuyện để cải thiện sản phẩm. Tắt trong ứng dụng Antigravity (Settings, Account) hoặc gõ /config trong agy.'),
+            control: K.button({ label: T('Điều khoản'), kind: 'secondary', onClick: () => openUrl('https://antigravity.google/terms') }),
           });
         }
         block = K.settingsRow({
@@ -807,7 +833,7 @@
       const shareRow = (() => {
         const block = K.settingsRow({
           title: T('Cho nhân viên và phần mềm ngoài (API) dùng các kết nối này'),
-          description: T('Gói ChatGPT, Claude là gói cá nhân của bạn: mọi lượt của người khác trừ vào hạn mức của bạn và hãng chỉ tính cho một người dùng bình thường. Chỉ bật khi bạn chắc chắn.'),
+          description: T('Gói ChatGPT, Claude là gói cá nhân của bạn: mọi lượt của người khác trừ vào hạn mức của bạn và hãng chỉ tính cho một người dùng bình thường. Chỉ bật khi bạn chắc chắn. Google Antigravity luôn chỉ dành cho bạn, theo điều khoản của Google.'),
           control: K.switchControl({ checked: settings.shareWithOthers, label: T('Dùng chung'), onChange: on => save({ shareWithOthers: on }, block, true) }),
         });
         return block;
@@ -815,18 +841,14 @@
 
       // Nâng cao: closed until opened.
       const advRows = [];
-      for (const id of ['chatgpt', 'claude', 'gia-lap']) {
+      for (const id of [...PLAN_IDS, 'gia-lap']) {
         const block = K.settingsRow({
           title: T('Số lượt song song: {{name}}', { name: providerName(id) }),
           control: K.numberInput({ value: settings.advanced.concurrency[id], min: 1, max: 8, onChange: v => save({ advanced: { concurrency: { [id]: v } } }, block) }),
         });
         advRows.push(block);
       }
-      const pathRow = (() => {
-        let block = null;
-        block = K.settingsRow({ title: T('Đường dẫn Claude Code'), control: claudePathControl(() => block) });
-        return block;
-      })();
+      const pathRows = [pathRow('claudePath', T('Đường dẫn Claude Code')), pathRow('agyPath', T('Đường dẫn Antigravity CLI'))];
       const timeoutRow = (() => {
         const block = K.settingsRow({
           title: T('Thời hạn một lượt'),
@@ -867,7 +889,7 @@
           },
         }),
       });
-      const advanced = K.settingsSection(T('Nâng cao'), [...advRows, pathRow, timeoutRow, simRow, wipeRow]);
+      const advanced = K.settingsSection(T('Nâng cao'), [...advRows, ...pathRows, timeoutRow, simRow, wipeRow]);
       const advTitle = advanced.querySelector('.k-settings-title');
       const advBody = advanced.querySelector('.k-settings-body');
       advBody.hidden = true;
@@ -883,7 +905,7 @@
         h('p', { class: 'k-hint' }, T('Tắt một kết nối thì trợ lý dùng nó báo lỗi và Deplao chuyển sang trợ lý dự phòng (nếu có).')));
 
       put(el,
-        K.settingsSection(T('Kết nối'), [...['chatgpt', 'claude'].map(connBlock), note]),
+        K.settingsSection(T('Kết nối'), [...PLAN_IDS.map(connBlock), note]),
         K.settingsSection(T('Lưu nội dung'), [levelRow, keepRow]),
         K.settingsSection(T('Dùng chung'), [shareRow]),
         K.settingsSection(T('Thử nhanh'), [tryBox()]),

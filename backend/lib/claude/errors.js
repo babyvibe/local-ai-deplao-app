@@ -32,7 +32,8 @@ function mapClaudeError({ text, status = null, exitCode = null, now = Date.now()
     const reset = resetFromText(s, now);
     return new AiError('AI_LIMIT', t('Hết lượt Claude của gói'), { retryAfterMs: reset || LIMIT_PAUSE_MS, original });
   }
-  if (/\/login|not logged in|log in|invalid api key|oauth token|authentication|unauthorized|please run|credentials/.test(lower) || status === 401) {
+  // "Failed to authenticate: OAuth session expired and could not be refreshed" (2.1.3xx) is a sign-in problem too.
+  if (/\/login|not logged in|log in|invalid api key|oauth|authenticat|unauthorized|please run|credentials|session expired|token expired|could not be refreshed/.test(lower) || status === 401) {
     return new AiError('AI_AUTH', t('Cần đăng nhập Claude Code lại (chạy claude auth login)'), { original });
   }
   if (/requires a (pro|max|paid)|not available on (your|the free)|subscription.*(required|not include)|upgrade your plan/.test(lower) || status === 403) {

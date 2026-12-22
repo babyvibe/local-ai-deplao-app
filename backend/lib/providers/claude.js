@@ -15,7 +15,7 @@ const path = require('node:path');
 const childProcess = require('node:child_process');
 const { AiError } = require('../errors');
 const { t } = require('../t');
-const { toClaude } = require('../mapping');
+const { toClaude, breakFileMentions } = require('../mapping');
 const { flagsOnly } = require('../privacy');
 const { findClaude, runCli, makeRunDir, removeDir, IS_WIN } = require('../claude/cli');
 const { mapClaudeError } = require('../claude/errors');
@@ -62,6 +62,8 @@ function cleanEnv(env) {
   out.CLAUDE_CODE_DISABLE_AUTO_MEMORY = '1';
   // claude.ai connectors (MCP servers of the user's account) are not covered by --strict-mcp-config.
   out.ENABLE_CLAUDEAI_MCP_SERVERS = 'false';
+  // "@path" in a customer's message must not attach that file of this machine (breakFileMentions is the second lock).
+  out.CLAUDE_CODE_DISABLE_ATTACHMENTS = '1';
   // No self-update in the middle of a turn (the output format is tested per version).
   out.DISABLE_AUTOUPDATER = '1';
   return out;
@@ -166,6 +168,7 @@ function createClaude(deps) {
     needsLogin: true,
     canLogout: false,
     usageUrl: 'https://claude.ai/settings/usage',
+    installUrl: 'https://code.claude.com/docs/en/setup',
 
     async status() {
       const c = cli();
@@ -281,7 +284,7 @@ function createClaude(deps) {
         onEvent({ type: 'step', text: attempt ? t('Chạy lại Claude Code') : t('Chạy Claude Code') });
         let res;
         try {
-          res = await runCli({ file: c.path, args, input: prompt, cwd: dir, env: cleanEnv(env), signal, spawn });
+          res = await runCli({ file: c.path, args, input: breakFileMentions(prompt), cwd: dir, env: cleanEnv(env), signal, spawn });
         } catch (err) {
           log('error', t('Không chạy được Claude Code'), { error: String(err && err.message), flags: flagsOnly(args) });
           throw new AiError('AI_UNAVAILABLE', t('Không chạy được Claude Code'), { original: String(err && err.message) });

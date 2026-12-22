@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { toChatGPT, toClaude, normalizeMessages, lengthHint, sentText } = require('../backend/lib/mapping');
+const { toChatGPT, toClaude, normalizeMessages, lengthHint, sentText, breakFileMentions } = require('../backend/lib/mapping');
 
 test('normalizeMessages drops empty and odd items, keeps unknown roles as user', () => {
   assert.deepEqual(normalizeMessages([
@@ -69,6 +69,14 @@ test('toClaude: a conversation ending with our own message asks for the next mes
   const out = toClaude([{ role: 'user', content: 'A' }, { role: 'assistant', content: 'B' }]);
   assert.ok(out.prompt.startsWith('Lịch sử hội thoại (cũ đến mới):\nKhách: A\nBạn: B\n'));
   assert.ok(!out.prompt.includes('Tin mới nhất'));
+});
+
+test('breakFileMentions: a path after "@" in someone\'s text no longer names a file to Claude Code; people and links stay as written', () => {
+  for (const file of ['C:\\Users\\a\\.env', '/etc/passwd', '~/.ssh/id_rsa', '../secret.txt', '..', '"C:\\my files\\a.txt"', 'src/app.ts']) {
+    for (const before of ['', 'xem ', '(', 'dòng một\n', 'a,']) assert.equal(breakFileMentions(`${before}@${file} nhé`), `${before}@\uFEFF${file} nhé`);
+  }
+  assert.equal(breakFileMentions('@a/b @c/d'), '@\uFEFFa/b @\uFEFFc/d');
+  for (const text of ['@minh xem giúp @lan.', 'mail a@shop.vn/x', 'https://www.tiktok.com/@shop/video/1', '5@10', '@ /x', '', '@']) assert.equal(breakFileMentions(text), text);
 });
 
 test('sentText keeps the roles for the record', () => {
